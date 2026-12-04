@@ -29,6 +29,11 @@ BUN_TRAILER = b"\n---- Bun! ----\n"
 FALLBACK_BINARY = Path.home() / ".local" / "bin" / "claude"
 DEFAULT_OUTPUT = Path("/tmp/claude-source")
 PACKAGE_NAME = "@anthropic-ai/claude-code"
+# Bump when a change makes earlier extractions incomplete or wrong, so a cached
+# output directory written by an older extractor is refreshed instead of reused.
+# 2: small modules (< 900 bytes) are no longer misclassified as binary.
+EXTRACT_FORMAT = "2"
+FORMAT_STAMP = ".extract-format"
 
 
 def default_binary() -> Path:
@@ -280,11 +285,17 @@ def extract_modules(section: bytes, footer: dict) -> list[dict]:
             path = f"module_{i}.js"
 
         contents = section[contents_off : contents_off + contents_len]
-        is_text = (
-            len(contents) > 0
-            and sum(1 for b in contents[:1000] if 32 <= b < 127 or b in (9, 10, 13))
-            > 900
-        )
+        # Judge by the share of printable bytes in the sample, not an absolute
+        # count: a fixed "> 900 of the first 1000" threshold can never be met by
+        # a module shorter than 900 bytes, which silently dropped every small
+        # module under --text-only. Skip the short bytecode stub (ends in NUL)
+        # that precedes the source so it does not count against small modules.
+        sample = contents[:1000]
+        stub_end = sample[:64].rfind(b"\x00")
+        if stub_end >= 0:
+            sample = sample[stub_end + 1 :]
+        printable = sum(1 for b in sample if 32 <= b < 127 or b in (9, 10, 13))
+        is_text = len(sample) > 0 and printable * 10 > len(sample) * 9
 
         modules.append(
             {
@@ -418,10 +429,17 @@ def main():
     print(f"Platform: {platform.system()}")
 
     out_dir = args.output_dir / version
+    stamp = out_dir / FORMAT_STAMP
     if out_dir.exists():
-        print(f"Output already exists: {out_dir}")
-        print("Remove it first to re-extract, or use a different --output-dir")
-        sys.exit(0)
+        found = stamp.read_text().strip() if stamp.exists() else "1"
+        if found == EXTRACT_FORMAT:
+            print(f"Output already exists: {out_dir}")
+            print("Remove it first to re-extract, or use a different --output-dir")
+            sys.exit(0)
+        print(
+            f"Output at {out_dir} was written by an older extractor "
+            f"(format {found}, current {EXTRACT_FORMAT}); re-extracting over it"
+        )
 
     if is_probably_text_js(resolved):
         print("Install type: bundled JavaScript (staging cli.js directly)")
@@ -439,6 +457,7 @@ def main():
             target.write_text(fast_format(src))
             print("  done")
 
+        stamp.write_text(EXTRACT_FORMAT + "\n")
         elapsed = time.time() - t_start
         print(f"\nStaged to: {out_dir}")
         print(f"Main source: {out_dir}/src/entrypoints/cli.js")
@@ -502,6 +521,7 @@ def main():
                 path.write_text(formatted)
             print("  done")
 
+    stamp.write_text(EXTRACT_FORMAT + "\n")
     elapsed = time.time() - t_start
     print(f"\nExtracted to: {out_dir}  ({len(text_modules)} text modules)")
     if any(m["path"] in ("cli", "cli.js") for m in modules):

@@ -33,9 +33,9 @@ The script auto-detects the install type and:
 1. Resolves `claude` from `PATH` by default (or uses `--binary PATH`)
 2. Detects the installed version from Claude Code package metadata when available
 3. If Claude is a bundled `cli.js`, stages it directly to `/tmp/claude-source/<version>/src/entrypoints/cli.js`
-4. If Claude is a Bun-compiled binary, extracts the embedded module graph flat into `/tmp/claude-source/<version>/`: a small `cli.js` entry stub, ~1500 `chunk-*.js` modules holding the code, and bundled docs/assets
+4. If Claude is a Bun-compiled binary, extracts the embedded module graph flat into `/tmp/claude-source/<version>/`: a small `cli.js` entry stub, ~3000 `chunk-*.js` modules holding the code, and bundled docs/assets
 5. Formats the resulting JS for easier reading by default using fast newline insertion, or prettier with `--pretty`
-6. Skips work if that version is already present
+6. Skips work if that version is already present (an extraction written by an older, incomplete extractor is refreshed automatically)
 
 Options:
 - `--text-only` - skip binary modules (`.node`, `.wasm`) when extracting Bun builds
